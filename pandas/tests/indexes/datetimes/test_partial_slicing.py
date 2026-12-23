@@ -553,6 +553,47 @@ def test_string_slice_vs_datetime_slice_consistency():
     tm.assert_frame_equal(str_slice, dt_slice)
 
 
+@pytest.mark.parametrize(
+    "unit, start, stop",
+    [
+        ("s", "00.5", "01.5"),
+        ("ms", "00.0005", "00.0015"),
+        ("us", "00.0000005", "00.0000015"),
+    ],
+)
+def test_string_slice_finer_than_index_unit(unit, start, stop):
+    # GH#72894
+    idx = pd.date_range("2024-05-01", periods=3, freq=unit, unit=unit)
+    ser = pd.Series(range(3), index=idx)
+    start = f"2024-05-01 00:00:{start}"
+    stop = f"2024-05-01 00:00:{stop}"
+
+    tm.assert_series_equal(ser.loc[start:stop], ser.iloc[1:2])
+
+    shuffled = ser.iloc[[2, 0, 1]]
+    tm.assert_series_equal(shuffled.loc[start:], shuffled.iloc[[0, 2]])
+
+
+def test_string_slice_finer_than_index_unit_descending():
+    # GH#72894
+    idx = pd.date_range("2024-05-01", periods=3, freq="s", unit="s")[::-1]
+    ser = pd.Series(range(3), index=idx)
+    start = "2024-05-01 00:00:00.5"
+
+    tm.assert_series_equal(ser.loc[start:], ser.iloc[:2])
+    tm.assert_series_equal(ser.loc[start : idx[-1]], ser.iloc[2:])
+
+
+def test_string_slice_start_across_dst_gap():
+    # GH#72894
+    idx = pd.date_range(
+        "2024-03-10 01:59:59", periods=3, freq="s", unit="s", tz="America/New_York"
+    )
+    ser = pd.Series(range(3), index=idx)
+    result = ser.loc["2024-03-10 01:59:59.5":]
+    tm.assert_series_equal(result, ser.iloc[1:])
+
+
 def test_datetimeindex_quarterly_slice_still_warns():
     # GH#50907 slice_locs suppresses the warning for its own internal parse of
     # the bounds; the user-facing warning from get_slice_bound must survive

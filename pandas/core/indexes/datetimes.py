@@ -2221,7 +2221,6 @@ class DatetimeIndex(DatetimeTimedeltaMixin):
         # Can't use end_time here bc that will subtract a microsecond
         #  instead of a nanosecond
         end = (per + 1).start_time - np.timedelta64(1, "ns")
-        start = start.as_unit(self.unit)
         end = end.as_unit(self.unit)
 
         # GH 24076
@@ -2318,7 +2317,7 @@ class DatetimeIndex(DatetimeTimedeltaMixin):
         except KeyError as err:
             raise KeyError(orig_key) from err
 
-    def _maybe_cast_slice_bound(self, label, side: str):
+    def _maybe_cast_slice_bound(self, label, side: str, *, value_based: bool = False):
         """
         This function should be overloaded in subclasses that allow non-trivial
         casting on label-slice bounds, e.g. datetime-like indices allowing
@@ -2328,6 +2327,8 @@ class DatetimeIndex(DatetimeTimedeltaMixin):
         ----------
         label : object
         side : {'left', 'right'}
+        value_based : bool, default False
+            Whether the bound is used for a comparison instead of a position.
 
         Returns
         -------
@@ -2350,7 +2351,16 @@ class DatetimeIndex(DatetimeTimedeltaMixin):
                 stacklevel=find_stack_level(),
             )
 
+        string_start = isinstance(label, str) and side == "left"
         label = super()._maybe_cast_slice_bound(label, side)
+        if string_start:
+            # GH#72894: round up for >= comparisons and ascending slices.
+            # Descending positional slices need the tick at or below the start.
+            start = label.as_unit(self.unit)
+            if start < label and (value_based or self.is_monotonic_increasing):
+                start += start.resolution
+            label = start
+
         self._data._assert_tzawareness_compat(label)
         return Timestamp(label)
 
@@ -2395,7 +2405,7 @@ class DatetimeIndex(DatetimeTimedeltaMixin):
         mask = np.array(True)
         in_index = True
         if start is not None:
-            start_casted = self._maybe_cast_slice_bound(start, "left")
+            start_casted = self._maybe_cast_slice_bound(start, "left", value_based=True)
             mask = start_casted <= self
             in_index &= (start_casted == self).any()
 
